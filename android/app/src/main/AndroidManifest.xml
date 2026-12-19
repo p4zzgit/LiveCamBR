@@ -8,7 +8,7 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@android:drawable/ic_menu_camera"
+        android:icon="@drawable/ic_launcher"
         android:label="LiveCamBR Mobile"
         android:usesCleartextTraffic="true"
         android:theme="@style/Theme.LiveCamBR">
@@ -22,5 +22,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".ScannerActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout"
+            android:screenOrientation="fullSensor" />
     </application>
 </manifest>

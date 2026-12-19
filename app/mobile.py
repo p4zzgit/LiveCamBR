@@ -113,7 +113,8 @@ class _Discovery(asyncio.DatagramProtocol):
 
     def datagram_received(self, data, addr):
         if data.strip() == DISCOVERY_MAGIC:
-            self.transport.sendto(json.dumps(self.info).encode(), addr)
+            info = self.info() if callable(self.info) else self.info
+            self.transport.sendto(json.dumps(info).encode(), addr)
 
 
 class MobileServer:
@@ -199,8 +200,7 @@ class MobileServer:
         transport = None
         try:  # a descoberta e opcional: se a porta UDP estiver ocupada, segue sem ela
             transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
-                lambda: _Discovery({"app": "LiveCamBR", "name": socket.gethostname(),
-                                    "port": self.port}),
+                lambda: _Discovery(lambda: self._public_info),
                 local_addr=("0.0.0.0", DISCOVERY_PORT), allow_broadcast=True)
         except OSError:
             pass
@@ -221,8 +221,14 @@ class MobileServer:
     async def _page(self, request):
         return web.Response(text=VIEWER_HTML, content_type="text/html")
 
+    @property
+    def _public_info(self):
+        # O token vai junto para o app achar o PC sem ler o QR Code (so na rede local).
+        return {"app": "LiveCamBR", "name": socket.gethostname(),
+                "port": self.port, "token": self.token}
+
     async def _info(self, request):
-        return web.json_response({"app": "LiveCamBR", "name": socket.gethostname(),
+        return web.json_response({**self._public_info,
                                   "authorized": self._authorized(request),
                                   "viewers": self.viewers})
 

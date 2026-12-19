@@ -7,15 +7,17 @@ import cv2
 cv2.setNumThreads(2)
 import numpy as np
 import pyvirtualcam
-from PySide6.QtCore import Qt, QThread, Signal, QSettings, QTimer
-from PySide6.QtGui import QImage, QPixmap, QColor, QPainter
+from PySide6.QtCore import Qt, QThread, Signal, QSettings, QTimer, QRectF
+from PySide6.QtGui import QImage, QPixmap, QColor, QPainter, QBrush
 from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton, QComboBox,
-    QFileDialog, QVBoxLayout, QHBoxLayout, QMessageBox, QFrame, QSizePolicy, QDialog
+    QFileDialog, QVBoxLayout, QHBoxLayout, QMessageBox, QFrame, QSizePolicy, QDialog,
+    QLineEdit, QPlainTextEdit, QCheckBox
 )
 from engine import FaceSwapEngine
 from mobile import MobileServer
+import apkbuild
 
 ROOT = Path(__file__).resolve().parent.parent
 MODEL = ROOT / "models" / "inswapper_128.onnx"
@@ -113,12 +115,93 @@ class LatestFrame:
         self.thread.join(2)
 
 
+class ApkWorker(QThread):
+    line = Signal(str)
+    done = Signal(bool, str)
+
+    def __init__(self, name, logo, dest):
+        super().__init__()
+        self.name, self.logo, self.dest = name, logo, dest
+
+    def run(self):
+        try:
+            apkbuild.build_apk(self.name, self.logo, self.dest, self.line.emit)
+            self.done.emit(True, self.dest)
+        except Exception as e:
+            self.done.emit(False, str(e))
+
+
+class NoWheelCombo(QComboBox):
+    """Caixa de selecao que so muda por clique/teclado; a roda do mouse rola a tela."""
+    def __init__(self):
+        super().__init__()
+        self.setFocusPolicy(Qt.StrongFocus)
+
+    def wheelEvent(self, event):
+        event.ignore()
+
+
 class ClickableLabel(QLabel):
     clicked = Signal()
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
             self.clicked.emit()
+
+
+class PreviewFrame(QWidget):
+    """Moldura de monitor (desktop) ou de celular (mobile) ao redor da previa."""
+    def __init__(self, screen):
+        super().__init__()
+        self.screen_label = screen
+        screen.setParent(self)
+        self.mode = "desktop"
+        self.setMinimumSize(420, 300)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+
+    def set_mode(self, mode):
+        self.mode = mode
+        self.relayout()
+        self.update()
+
+    def geometry_for(self):
+        w, h = self.width() - 4, self.height() - 4
+        if self.mode == "mobile":
+            side, top = 10, 28
+            sh = min(h - 2 * top, (w - 2 * side) * 19 / 9)
+            sw = sh * 9 / 19
+            return sw, sh, side, top
+        pad = 10
+        sw = min(w - 2 * pad, (h - 2 * pad - 14) * 16 / 9)
+        return sw, sw * 9 / 16, pad, pad
+
+    def relayout(self):
+        sw, sh, px, py = self.geometry_for()
+        if sw < 10 or sh < 10:
+            return
+        total_w, total_h = sw + 2 * px, sh + 2 * py + (14 if self.mode == "desktop" else 0)
+        x0, y0 = (self.width() - total_w) / 2, (self.height() - total_h) / 2
+        self.screen_label.setGeometry(int(x0 + px), int(y0 + py), int(sw), int(sh))
+        self._body = QRectF(x0, y0, total_w, total_h)
+
+    def resizeEvent(self, event):
+        self.relayout()
+
+    def paintEvent(self, event):
+        if not hasattr(self, "_body"):
+            self.relayout()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QColor("#3a3a3f"))
+        painter.setBrush(QBrush(QColor("#111114")))
+        body = self._body
+        painter.drawRoundedRect(body, 26 if self.mode == "mobile" else 12, 26 if self.mode == "mobile" else 12)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QBrush(QColor("#2a2a30")))
+        if self.mode == "mobile":  # alto-falante / camera frontal
+            painter.drawRoundedRect(QRectF(body.center().x() - 24, body.top() + 10, 48, 6), 3, 3)
+        else:  # queixo do monitor
+            painter.drawRoundedRect(QRectF(body.center().x() - 20, body.bottom() - 11, 40, 4), 2, 2)
 
 
 class CameraWorker(QThread):
@@ -136,6 +219,7 @@ class CameraWorker(QThread):
         self.virtual_camera = virtual_camera
         self.running = True
         self.mobile = None  # MobileServer opcional
+        self.mirror_mobile = True  # espelha so o video enviado ao celular
 
     def stop(self):
         self.running = False
@@ -218,6 +302,7 @@ class CameraWorker(QThread):
                     raise item
                 frame, swapped = item
                 result = engine.compose(frame, swapped)
+                clean = result.copy() if (self.mobile and self.mobile.wants_frames and self.mirror_mobile) else None
                 # Identificacao permanente: aparece na previa e na camera virtual.
                 draw_label(result)
                 count += 1
@@ -229,7 +314,12 @@ class CameraWorker(QThread):
                 if virtual:
                     virtual.send(result)
                 if self.mobile and self.mobile.wants_frames:
-                    self.mobile.push(result)  # ja com a marca P4zzDEV
+                    if clean is not None:
+                        sent = cv2.flip(clean, 1)
+                        draw_label(sent)  # marca desenhada depois, para o texto nao ficar invertido
+                        self.mobile.push(sent)
+                    else:
+                        self.mobile.push(result)
                 rgb = cv2.cvtColor(result, cv2.COLOR_BGR2RGB)
                 h, w, ch = rgb.shape
                 qimg = QImage(rgb.data, w, h, ch*w, QImage.Format_RGB888).copy()
@@ -265,7 +355,7 @@ QFrame#card QLabel, QFrame#card QPushButton { outline:0; }
 QLabel#title { font-size:26px; font-weight:800; }
 QLabel#subtitle { color:$muted; }
 QLabel#section { color:$muted; font-size:11px; font-weight:700; }
-QLabel#preview { background:$preview; border:1px solid $line; border-radius:16px;
+QLabel#preview { background:$preview; border:none; border-radius:4px;
     color:$muted; font-size:15px; }
 QLabel#thumb { background:$bg; border:1px dashed $edge; border-radius:10px; color:$muted; }
 QLabel#thumb:hover { border-color:#a855f7; }
@@ -287,6 +377,7 @@ QPushButton#danger { color:$danger; }
 QPushButton#danger:hover { background:$dangerbg; }
 QPushButton:disabled, QPushButton#primary:disabled, QPushButton#danger:disabled {
     background:$off; border:1px solid $line; color:$offtext; }
+QCheckBox { background:transparent; spacing:8px; }
 QFrame#segment { background:$card; border:1px solid $line; border-radius:17px; }
 QPushButton#seg { background:transparent; border:none; border-radius:13px;
     padding:5px 14px; color:$muted; }
@@ -298,9 +389,11 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("LiveCamBR by P4ZZ")
-        self.resize(1200, 800)
+        self.resize(1240, 800)
+        self.setMinimumSize(1120, 700)
         self.source_image = None
         self.worker = None
+        self.restart_pending = False
         self.photo_path = ""
         self.mobile = MobileServer(settings().value("mobile_token", None, type=str) or None)
         settings().setValue("mobile_token", self.mobile.token)
@@ -383,15 +476,33 @@ class MainWindow(QMainWindow):
         self.preview.setObjectName("preview")
         self.preview.setAlignment(Qt.AlignCenter)
         self.preview.setWordWrap(True)
-        self.preview.setMinimumSize(640, 400)
         # Sem isto a imagem exibida aumentaria a janela a cada quadro.
         self.preview.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
-        body.addWidget(self.preview, 1)
+        self.preview_frame = PreviewFrame(self.preview)
+        body.addWidget(self.preview_frame, 1)
+        modes = QVBoxLayout()
+        modes.setSpacing(6)
+        modes.addStretch()
+        self.mode_btns = {}
+        for name, caption in (("desktop", "\U0001F5A5  Desktop"), ("mobile", "\U0001F4F1  Mobile")):
+            button = QPushButton(caption)
+            button.setCheckable(True)
+            button.setAutoExclusive(True)
+            button.setCursor(Qt.PointingHandCursor)
+            button.clicked.connect(lambda _=False, m=name: self.set_preview_mode(m))
+            modes.addWidget(button)
+            self.mode_btns[name] = button
+        modes.addStretch()
+        body.addLayout(modes)
+        self.set_preview_mode(settings().value("preview_mode", "desktop", type=str))
 
-        side = QVBoxLayout()
+        # Duas colunas: todas as configuracoes visiveis ao mesmo tempo, sem rolagem.
+        side = QVBoxLayout()   # coluna esquerda: rosto, webcam, execucao
         side.setSpacing(9)
+        side2 = QVBoxLayout()  # coluna direita: celular, APK, iniciar/parar
+        side2.setSpacing(9)
 
-        def card(name):
+        def card(name, column=None):
             frame = QFrame()
             frame.setObjectName("card")
             box = QVBoxLayout(frame)
@@ -400,7 +511,7 @@ class MainWindow(QMainWindow):
             label = QLabel(name)
             label.setObjectName("section")
             box.addWidget(label)
-            side.addWidget(frame)
+            (column or side).addWidget(frame)
             return box
 
         self.thumb = ClickableLabel("Nenhuma foto")
@@ -422,9 +533,9 @@ class MainWindow(QMainWindow):
         box.addWidget(self.photo_btn)
         box.addWidget(self.remove_btn)
 
-        self.camera = QComboBox()
+        self.camera = NoWheelCombo()
         self.refresh_btn = QPushButton("Atualizar webcams")
-        self.resolution = QComboBox()
+        self.resolution = NoWheelCombo()
         self.resolution.addItems(["Desempenho (640x480)", "Equilibrado (1280x720)", "Qualidade (1920x1080)"])
         self.resolution.setCurrentIndex(1)
         box = card("WEBCAM E QUALIDADE")
@@ -432,13 +543,18 @@ class MainWindow(QMainWindow):
         box.addWidget(self.resolution)
         box.addWidget(self.refresh_btn)
 
-        self.quality = QComboBox()
+        self.quality = NoWheelCombo()
         self.quality.addItems(["GPU (recomendado)", "CPU"])
-        self.virtual = QComboBox()
+        self.virtual = NoWheelCombo()
         self.virtual.addItems(["Somente pré-visualização", "OBS Virtual Camera"])
         box = card("EXECUÇÃO E SAÍDA")
         box.addWidget(self.quality)
         box.addWidget(self.virtual)
+        self.mirror = QCheckBox("Espelhar vídeo no celular")
+        self.mirror.setChecked(settings().value("mirror_mobile", True, type=bool))
+        self.mirror.setCursor(Qt.PointingHandCursor)
+        self.mirror.toggled.connect(self.on_mirror)
+        box.addWidget(self.mirror)
 
         self.mobile_btn = QPushButton("Ativar servidor")
         self.qr_btn = QPushButton("Mostrar QR Code")
@@ -446,24 +562,44 @@ class MainWindow(QMainWindow):
         self.mobile_note = QLabel("Desativado")
         self.mobile_note.setObjectName("note")
         self.mobile_note.setWordWrap(True)
-        box = card("LIVECAMBR MOBILE (ANDROID)")
+        box = card("LIVECAMBR MOBILE (ANDROID)", side2)
         box.addWidget(self.mobile_btn)
         box.addWidget(self.qr_btn)
         box.addWidget(self.mobile_note)
 
+        self.apk_name = QLineEdit(settings().value("apk_name", "LiveCamBR Mobile", type=str))
+        self.apk_name.setPlaceholderText("Nome do app")
+        self.apk_logo = settings().value("apk_logo", "", type=str)
+        self.logo_btn = QPushButton("Escolher logo")
+        self.apk_btn = QPushButton("Gerar APK")
+        self.apk_note = QLabel("")
+        self.apk_note.setObjectName("note")
+        self.apk_note.setWordWrap(True)
+        self.show_logo_note()
+        box = card("GERAR APK", side2)
+        box.addWidget(self.apk_name)
+        box.addWidget(self.logo_btn)
+        box.addWidget(self.apk_btn)
+        box.addWidget(self.apk_note)
+
         side.addStretch()
+        side2.addStretch()
         self.start_btn = QPushButton("Iniciar câmera")
         self.start_btn.setObjectName("primary")
         self.stop_btn = QPushButton("Parar")
         self.stop_btn.setObjectName("danger")
         self.stop_btn.setEnabled(False)
-        side.addWidget(self.start_btn)
-        side.addWidget(self.stop_btn)
+        side2.addWidget(self.start_btn)
+        side2.addWidget(self.stop_btn)
 
+        columns = QHBoxLayout()
+        columns.setSpacing(12)
+        columns.setContentsMargins(0, 0, 0, 0)
+        columns.addLayout(side, 1)
+        columns.addLayout(side2, 1)
         panel = QWidget()
-        panel.setFixedWidth(300)
-        side.setContentsMargins(0, 0, 0, 0)
-        panel.setLayout(side)
+        panel.setLayout(columns)
+        panel.setFixedWidth(600)
         body.addWidget(panel)
         layout.addLayout(body, 1)
 
@@ -478,19 +614,77 @@ class MainWindow(QMainWindow):
         layout.addLayout(footer)
 
         for button in (self.photo_btn, self.remove_btn, self.refresh_btn, self.start_btn, self.stop_btn,
-                       self.mobile_btn, self.qr_btn):
+                       self.mobile_btn, self.qr_btn, self.logo_btn, self.apk_btn):
             button.setCursor(Qt.PointingHandCursor)
         self.apply_theme("dark")
         self.photo_btn.clicked.connect(self.select_photo)
         self.thumb.clicked.connect(self.select_photo)
         self.remove_btn.clicked.connect(self.remove_photo)
-        self.start_btn.clicked.connect(self.start_camera)
+        self.start_btn.clicked.connect(self.on_start_clicked)
         self.stop_btn.clicked.connect(self.stop_camera)
         self.refresh_btn.clicked.connect(self.refresh_cameras)
         self.mobile_btn.clicked.connect(self.toggle_mobile)
         self.qr_btn.clicked.connect(self.show_qr)
+        self.logo_btn.clicked.connect(self.choose_logo)
+        self.apk_btn.clicked.connect(self.generate_apk)
         self.mobile_timer = QTimer(self)
         self.mobile_timer.timeout.connect(self.update_mobile_status)
+
+    def set_preview_mode(self, mode):
+        mode = mode if mode in self.mode_btns else "desktop"
+        self.mode_btns[mode].setChecked(True)
+        self.preview_frame.set_mode(mode)
+        settings().setValue("preview_mode", mode)
+
+    def on_mirror(self, on):
+        settings().setValue("mirror_mobile", on)
+        if self.worker:
+            self.worker.mirror_mobile = on  # vale na hora, sem reiniciar
+
+    def show_logo_note(self):
+        self.apk_note.setText(f"Logo: {Path(self.apk_logo).name}" if self.apk_logo and Path(self.apk_logo).is_file()
+                              else "Logo: padrão do LiveCamBR")
+
+    def choose_logo(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Escolher logo", "", "Imagens (*.png *.jpg *.jpeg *.bmp *.webp)")
+        if path:
+            self.apk_logo = path
+            settings().setValue("apk_logo", path)
+        self.show_logo_note()
+
+    def generate_apk(self):
+        name = self.apk_name.text().strip() or "LiveCamBR Mobile"
+        settings().setValue("apk_name", name)
+        logo = self.apk_logo if self.apk_logo and Path(self.apk_logo).is_file() else ""
+        dest, _ = QFileDialog.getSaveFileName(self, "Salvar APK", str(ROOT / "LiveCamBR-Mobile.apk"), "APK (*.apk)")
+        if not dest:
+            return
+        self.apk_btn.setEnabled(False)
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Gerando APK")
+        dialog.resize(640, 360)
+        box = QVBoxLayout(dialog)
+        log = QPlainTextEdit()
+        log.setReadOnly(True)
+        box.addWidget(log)
+        close = QPushButton("Aguarde...")
+        close.setEnabled(False)
+        close.clicked.connect(dialog.accept)
+        box.addWidget(close)
+        dialog.reject = lambda: None  # nao fecha no meio do build
+        self.apk_worker = ApkWorker(name, logo, dest)
+        self.apk_worker.line.connect(log.appendPlainText)
+
+        def finished(ok, info):
+            self.apk_btn.setEnabled(True)
+            close.setEnabled(True)
+            close.setText("Fechar")
+            del dialog.reject
+            log.appendPlainText(f"\nAPK salvo em:\n{info}" if ok else f"\nERRO:\n{info}")
+            self.apk_note.setText("APK gerado." if ok else "Falha ao gerar o APK.")
+        self.apk_worker.done.connect(finished)
+        self.apk_worker.start()
+        dialog.exec()
 
     def apply_theme(self, name):
         self.theme = name if name in THEMES else "dark"
@@ -554,8 +748,15 @@ class MainWindow(QMainWindow):
         self.photo_path = path
         self.show_thumb(image)
         self.save_settings()
-        note = " (pare e inicie a câmera para aplicar)" if self.worker else ""
+        note = " (clique em Reiniciar câmera para aplicar)" if self.worker else ""
         self.status_label.setText(f"Status: foto carregada — {Path(path).name}{note}")
+
+    def on_start_clicked(self):
+        if self.worker:  # ja esta rodando: reinicia com as configuracoes atuais
+            self.restart_pending = True
+            self.stop_camera()
+        else:
+            self.start_camera()
 
     def start_camera(self):
         if self.source_image is None:
@@ -578,12 +779,13 @@ class MainWindow(QMainWindow):
         self.worker = CameraWorker(tuple(camera),w,h,det_size,self.source_image.copy(),use_gpu,virtual)
         self.worker.frame_ready.connect(self.show_frame)
         self.worker.mobile = self.mobile
+        self.worker.mirror_mobile = self.mirror.isChecked()
         self.worker.status.connect(lambda s: self.status_label.setText("Status: "+s))
         self.worker.failed.connect(self.show_error)
         self.worker.finished.connect(self.on_finished)
         self.save_settings()
         self.worker.start()
-        self.start_btn.setEnabled(False)
+        self.start_btn.setText("Reiniciar câmera")
         self.stop_btn.setEnabled(True)
         self.update_photo_controls()
 
@@ -664,7 +866,8 @@ class MainWindow(QMainWindow):
             return
         self.worker.stop()
         self.stop_btn.setEnabled(False)
-        self.status_label.setText("Status: parando...")
+        self.start_btn.setEnabled(False)
+        self.status_label.setText("Status: reiniciando..." if self.restart_pending else "Status: parando...")
         self.preview.setText("Parando...")
         self.fps_label.setText("FPS: --")
 
@@ -673,9 +876,13 @@ class MainWindow(QMainWindow):
         self.preview.setText("Câmera parada")
         self.fps_label.setText("FPS: --")
         self.status_label.setText("Status: parado")
+        self.start_btn.setText("Iniciar câmera")
         self.start_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)
         self.update_photo_controls()
+        if self.restart_pending:
+            self.restart_pending = False
+            self.start_camera()
 
     def closeEvent(self, event):
         self.save_settings()

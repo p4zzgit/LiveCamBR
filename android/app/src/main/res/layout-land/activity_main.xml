@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#000000" android:orientation="horizontal">
+    <LinearLayout android:layout_width="0dp" android:layout_height="match_parent"
+        android:layout_weight="1" android:orientation="vertical">
+
+        <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:background="#050505">
+            <org.webrtc.SurfaceViewRenderer android:id="@+id/video"
+                android:layout_width="match_parent" android:layout_height="match_parent" />
+            <LinearLayout android:id="@+id/placeholder" android:layout_width="match_parent"
+                android:layout_height="match_parent" android:gravity="center"
+                android:orientation="vertical" android:padding="32dp">
+                <ImageView android:layout_width="84dp" android:layout_height="84dp"
+                    android:background="@drawable/bg_icon_circle" android:padding="24dp"
+                    android:src="@drawable/ic_videocam" android:tint="#7C3AED" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp" android:text="Sem transmissão"
+                    android:textColor="#F2F2F2" android:textSize="17sp" android:textStyle="bold" />
+                <TextView android:id="@+id/hint" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                    android:gravity="center" android:textColor="#8A8A8A" android:textSize="13sp" />
+            </LinearLayout>
+            <TextView android:id="@+id/liveBadge" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:layout_margin="14dp"
+                android:background="@drawable/bg_live" android:paddingStart="10dp"
+                android:paddingEnd="10dp" android:paddingTop="4dp" android:paddingBottom="4dp"
+                android:text="●  AO VIVO" android:textColor="#FFFFFF" android:textSize="11sp"
+                android:textStyle="bold" android:visibility="gone" />
+            <ImageButton android:id="@+id/btnFull" android:layout_width="42dp" android:layout_height="42dp"
+                android:layout_gravity="top|end" android:layout_margin="12dp"
+                android:background="@drawable/bg_icon_circle" android:contentDescription="Tela cheia"
+                android:padding="11dp" android:src="@drawable/ic_fullscreen" />
+        </FrameLayout>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/controls" android:layout_width="320dp" android:layout_height="match_parent"
+        android:background="@drawable/bg_panel_side" android:orientation="vertical">
+
+        <LinearLayout android:id="@+id/header" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center_vertical" android:orientation="horizontal"
+            android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="14dp" android:paddingBottom="14dp">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="LiveCamBR" android:textColor="#F2F2F2" android:textSize="22sp"
+                    android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="Mobile  ·  by P4ZZ" android:textColor="#8A8A8A" android:textSize="12sp" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/pill" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:background="@drawable/bg_pill"
+                android:gravity="center_vertical" android:orientation="horizontal"
+                android:paddingStart="12dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp">
+                <View android:id="@+id/dot" android:layout_width="8dp" android:layout_height="8dp"
+                    android:background="@drawable/dot" />
+                <TextView android:id="@+id/stateText" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:layout_marginStart="8dp"
+                    android:text="Desconectado" android:textColor="#D4D4D8" android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+        <ScrollView android:layout_width="match_parent" android:layout_height="match_parent">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingBottom="16dp">
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:gravity="center_vertical" android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="PC PAREADO" android:textColor="#8A8A8A" android:textSize="11sp"
+                    android:textStyle="bold" />
+                <TextView android:id="@+id/pcName" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:layout_marginTop="2dp"
+                    android:textColor="#F2F2F2" android:textSize="15sp" />
+                <TextView android:id="@+id/status" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:layout_marginTop="2dp"
+                    android:textColor="#8A8A8A" android:textSize="12sp" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/btnMain" android:layout_width="match_parent" android:layout_height="58dp"
+                android:layout_marginTop="14dp" android:background="@drawable/btn_primary" android:clickable="true" android:focusable="true"
+                android:gravity="center" android:orientation="horizontal" android:paddingStart="24dp" android:paddingEnd="24dp">
+                <ImageView android:id="@+id/btnMainIcon" android:layout_width="20dp" android:layout_height="20dp"
+                    android:importantForAccessibility="no" android:src="@drawable/ic_play" android:tint="#FFFFFF" />
+                <TextView android:id="@+id/btnMainText" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginStart="9dp" android:ellipsize="end" android:maxLines="1" android:text="Iniciar transmissão"
+                    android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="10dp" android:orientation="horizontal">
+                <LinearLayout android:id="@+id/btnQr" android:layout_width="0dp" android:layout_height="50dp"
+                android:layout_weight="1" android:layout_marginEnd="5dp" android:background="@drawable/btn_tonal" android:clickable="true" android:focusable="true"
+                android:gravity="center" android:orientation="horizontal" android:paddingStart="10dp" android:paddingEnd="10dp">
+                <ImageView android:id="@+id/btnQrIcon" android:layout_width="20dp" android:layout_height="20dp"
+                    android:importantForAccessibility="no" android:src="@drawable/ic_qr" android:tint="#C4B5FD" />
+                <TextView android:id="@+id/btnQrText" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginStart="9dp" android:ellipsize="end" android:maxLines="1" android:text="Ler QR Code"
+                    android:textColor="#F2F2F2" android:textSize="14sp" android:textStyle="bold" />
+            </LinearLayout>
+                <LinearLayout android:id="@+id/btnAuto" android:layout_width="0dp" android:layout_height="50dp"
+                android:layout_weight="1" android:layout_marginStart="5dp" android:background="@drawable/btn_tonal" android:clickable="true" android:focusable="true"
+                android:gravity="center" android:orientation="horizontal" android:paddingStart="10dp" android:paddingEnd="10dp">
+                <ImageView android:id="@+id/btnAutoIcon" android:layout_width="20dp" android:layout_height="20dp"
+                    android:importantForAccessibility="no" android:src="@drawable/ic_search" android:tint="#F9A8D4" />
+                <TextView android:id="@+id/btnAutoText" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginStart="9dp" android:ellipsize="end" android:maxLines="1" android:text="Buscar PC"
+                    android:textColor="#F2F2F2" android:textSize="14sp" android:textStyle="bold" />
+            </LinearLayout>
+            </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
+    </LinearLayout>
+</LinearLayout>
