@@ -7,14 +7,15 @@ import cv2
 cv2.setNumThreads(2)
 import numpy as np
 import pyvirtualcam
-from PySide6.QtCore import Qt, QThread, Signal, QSettings
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtCore import Qt, QThread, Signal, QSettings, QTimer
+from PySide6.QtGui import QImage, QPixmap, QColor, QPainter
 from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton, QComboBox,
-    QFileDialog, QVBoxLayout, QHBoxLayout, QMessageBox, QFrame, QSizePolicy
+    QFileDialog, QVBoxLayout, QHBoxLayout, QMessageBox, QFrame, QSizePolicy, QDialog
 )
 from engine import FaceSwapEngine
+from mobile import MobileServer
 
 ROOT = Path(__file__).resolve().parent.parent
 MODEL = ROOT / "models" / "inswapper_128.onnx"
@@ -134,6 +135,7 @@ class CameraWorker(QThread):
         self.use_gpu = use_gpu
         self.virtual_camera = virtual_camera
         self.running = True
+        self.mobile = None  # MobileServer opcional
 
     def stop(self):
         self.running = False
@@ -226,6 +228,8 @@ class CameraWorker(QThread):
                     last = now
                 if virtual:
                     virtual.send(result)
+                if self.mobile and self.mobile.wants_frames:
+                    self.mobile.push(result)  # ja com a marca P4zzDEV
                 rgb = cv2.cvtColor(result, cv2.COLOR_BGR2RGB)
                 h, w, ch = rgb.shape
                 qimg = QImage(rgb.data, w, h, ch*w, QImage.Format_RGB888).copy()
@@ -294,10 +298,12 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("LiveCamBR by P4ZZ")
-        self.resize(1200, 720)
+        self.resize(1200, 800)
         self.source_image = None
         self.worker = None
         self.photo_path = ""
+        self.mobile = MobileServer(settings().value("mobile_token", None, type=str) or None)
+        settings().setValue("mobile_token", self.mobile.token)
         theme = settings().value("theme", "dark", type=str)
         self.build_ui()
         self.apply_theme(theme)
@@ -434,6 +440,17 @@ class MainWindow(QMainWindow):
         box.addWidget(self.quality)
         box.addWidget(self.virtual)
 
+        self.mobile_btn = QPushButton("Ativar servidor")
+        self.qr_btn = QPushButton("Mostrar QR Code")
+        self.qr_btn.setEnabled(False)
+        self.mobile_note = QLabel("Desativado")
+        self.mobile_note.setObjectName("note")
+        self.mobile_note.setWordWrap(True)
+        box = card("LIVECAMBR MOBILE (ANDROID)")
+        box.addWidget(self.mobile_btn)
+        box.addWidget(self.qr_btn)
+        box.addWidget(self.mobile_note)
+
         side.addStretch()
         self.start_btn = QPushButton("Iniciar câmera")
         self.start_btn.setObjectName("primary")
@@ -460,7 +477,8 @@ class MainWindow(QMainWindow):
         footer.addWidget(note)
         layout.addLayout(footer)
 
-        for button in (self.photo_btn, self.remove_btn, self.refresh_btn, self.start_btn, self.stop_btn):
+        for button in (self.photo_btn, self.remove_btn, self.refresh_btn, self.start_btn, self.stop_btn,
+                       self.mobile_btn, self.qr_btn):
             button.setCursor(Qt.PointingHandCursor)
         self.apply_theme("dark")
         self.photo_btn.clicked.connect(self.select_photo)
@@ -469,6 +487,10 @@ class MainWindow(QMainWindow):
         self.start_btn.clicked.connect(self.start_camera)
         self.stop_btn.clicked.connect(self.stop_camera)
         self.refresh_btn.clicked.connect(self.refresh_cameras)
+        self.mobile_btn.clicked.connect(self.toggle_mobile)
+        self.qr_btn.clicked.connect(self.show_qr)
+        self.mobile_timer = QTimer(self)
+        self.mobile_timer.timeout.connect(self.update_mobile_status)
 
     def apply_theme(self, name):
         self.theme = name if name in THEMES else "dark"
@@ -555,6 +577,7 @@ class MainWindow(QMainWindow):
         virtual = self.virtual.currentIndex() == 1
         self.worker = CameraWorker(tuple(camera),w,h,det_size,self.source_image.copy(),use_gpu,virtual)
         self.worker.frame_ready.connect(self.show_frame)
+        self.worker.mobile = self.mobile
         self.worker.status.connect(lambda s: self.status_label.setText("Status: "+s))
         self.worker.failed.connect(self.show_error)
         self.worker.finished.connect(self.on_finished)
@@ -563,6 +586,65 @@ class MainWindow(QMainWindow):
         self.start_btn.setEnabled(False)
         self.stop_btn.setEnabled(True)
         self.update_photo_controls()
+
+    def toggle_mobile(self):
+        if self.mobile.running:
+            self.mobile.stop()
+            self.mobile_timer.stop()
+        else:
+            try:
+                self.mobile.start()
+            except Exception as e:
+                QMessageBox.warning(self, "LiveCamBR Mobile",
+                    f"Nao foi possivel ativar o servidor (porta {self.mobile.port} ocupada?).\n\n{e}")
+                return
+        self.mobile_timer.start(1000) if self.mobile.running else None
+        self.update_mobile_status()
+
+    def update_mobile_status(self):
+        on = self.mobile.running
+        self.mobile_btn.setText("Desativar servidor" if on else "Ativar servidor")
+        self.qr_btn.setEnabled(on)
+        if not on:
+            self.mobile_note.setText("Desativado")
+            return
+        n = self.mobile.viewers
+        self.mobile_note.setText(f"Ativo em {self.mobile.web_url().split('/?')[0].replace('http://', '')}"
+                                 f" — {n} celular(es) conectado(s)")
+
+    def show_qr(self):
+        import segno
+        matrix = [list(r) for r in segno.make(self.mobile.connect_url(), error="m").matrix]
+        scale, quiet = 8, 3
+        size = (len(matrix) + 2 * quiet) * scale
+        img = QImage(size, size, QImage.Format_RGB32)
+        img.fill(QColor("white"))
+        painter = QPainter(img)
+        for y, row in enumerate(matrix):
+            for x, bit in enumerate(row):
+                if bit:
+                    painter.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale, QColor("black"))
+        painter.end()
+        dialog = QDialog(self)
+        dialog.setWindowTitle("LiveCamBR Mobile - QR Code")
+        box = QVBoxLayout(dialog)
+        qr = QLabel()
+        qr.setPixmap(QPixmap.fromImage(img))
+        box.addWidget(qr, 0, Qt.AlignCenter)
+        info = QLabel("No app LiveCamBR Mobile, toque em 'Ler QR Code'.\n"
+                      f"Sem o app, abra no Chrome do celular:\n{self.mobile.web_url()}")
+        info.setAlignment(Qt.AlignCenter)
+        info.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        box.addWidget(info)
+        renew = QPushButton("Gerar novo codigo (celulares precisam parear de novo)")
+        def renewed():
+            self.mobile.new_token()
+            settings().setValue("mobile_token", self.mobile.token)
+            dialog.accept()
+            self.show_qr()
+        renew.clicked.connect(renewed)
+        box.addWidget(renew)
+        dialog.exec()
 
     def show_frame(self, image, fps):
         # Quadros que ja estavam na fila quando se clicou em Parar sao descartados.
@@ -597,6 +679,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.save_settings()
+        self.mobile.stop()
         if self.worker:
             self.worker.stop()
             self.worker.wait(20000)

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#000000" android:orientation="vertical" android:padding="12dp">
+
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:background="#050505">
+        <org.webrtc.SurfaceViewRenderer android:id="@+id/video"
+            android:layout_width="match_parent" android:layout_height="match_parent" />
+        <TextView android:id="@+id/placeholder" android:layout_width="match_parent"
+            android:layout_height="match_parent" android:gravity="center"
+            android:text="Sem transmissão" android:textColor="#8A8A8A" android:textSize="16sp" />
+    </FrameLayout>
+
+    <TextView android:id="@+id/status" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_marginTop="8dp"
+        android:text="Status: desconectado" android:textColor="#CCCCCC" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:orientation="horizontal">
+        <Button android:id="@+id/btnQr" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="Ler QR Code" />
+        <Button android:id="@+id/btnAuto" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="Buscar PC" />
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal">
+        <Button android:id="@+id/btnStart" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="Iniciar" />
+        <Button android:id="@+id/btnStop" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="Parar" />
+    </LinearLayout>
+</LinearLayout>

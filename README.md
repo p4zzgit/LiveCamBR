@@ -90,6 +90,24 @@ LiveCamBR e depois escolha **OBS Virtual Camera** como webcam no outro programa.
 - **Remover:** clique em **Remover foto** (com a câmera parada). O arquivo
   original não é apagado do computador.
 
+## LiveCamBR Mobile (Android)
+
+Transmite o vídeo já processado pelo Face Swap para um celular Android na mesma
+rede Wi-Fi, por WebRTC (baixa latência).
+
+1. No LiveCamBR, inicie a câmera e clique em **Ativar servidor** (card
+   *LiveCamBR Mobile*). Permita o acesso no Firewall do Windows (rede privada).
+2. Clique em **Mostrar QR Code**.
+3. No celular, abra o app **LiveCamBR Mobile**, toque em **Ler QR Code** e depois
+   em **Iniciar**. Nas próximas vezes, **Buscar PC** encontra o computador sozinho.
+4. **Parar** no app interrompe a recepção; **Desativar servidor** encerra tudo.
+
+Sem o app, também funciona abrindo no Chrome do celular o endereço mostrado na
+janela do QR Code.
+
+Para gerar o app, abra a pasta `android` no Android Studio e use
+**Build > Build APK(s)**. A marca **P4zzDEV** também aparece no vídeo enviado.
+
 ## Desempenho
 
 O app inicia em 1280x720. Para mais fluidez, escolha **Desempenho (640x480)**.
